@@ -1,0 +1,19 @@
+version: 2
+
+seeds:
+  - name: ref_carrera
+    description: "Catálogo de carreras y facultades. Única fuente de verdad, también para el generador."
+    config:
+      column_types:
+        facultad: VARCHAR
+        carrera: VARCHAR
+    columns:
+      - name: facultad
+        description: "Facultad a la que pertenece la carrera (MAYÚSCULAS, sin tildes)."
+        data_tests:
+          - not_null
+      - name: carrera
+        description: "Nombre de la carrera (MAYÚSCULAS, sin tildes). Clave natural del catálogo."
+        data_tests:
+          - unique
+          - not_null
