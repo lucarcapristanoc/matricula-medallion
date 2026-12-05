@@ -1,0 +1,30 @@
+# Datos (nunca se versionan)
+data/
+*.csv
+!transformaciones/seeds/*.csv
+
+# Secretos
+*.p8
+*.pem
+.env
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Dagster
+.dagster_home/
+tmp*/
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+.user.yml
