@@ -1,0 +1,31 @@
+-- DIMENSIÓN FECHA: UN DÍA POR FILA DEL 2000-01-01 AL 2035-12-31.
+WITH DIAS AS (
+    {{ dbt_utils.date_spine(
+        datepart="day",
+        start_date="CAST('2000-01-01' AS DATE)",
+        end_date="CAST('2036-01-01' AS DATE)"
+    ) }}
+),
+
+BASE AS (
+    SELECT CAST(DATE_DAY AS DATE) AS FECHA
+    FROM DIAS
+)
+
+SELECT
+    CAST(TO_CHAR(FECHA, 'YYYYMMDD') AS NUMBER(8, 0))   AS SK_FECHA,
+    FECHA,
+    CAST(YEAR(FECHA)    AS NUMBER(4, 0))                AS ANIO,
+    CAST(QUARTER(FECHA) AS NUMBER(1, 0))                AS TRIMESTRE,
+    CAST(MONTH(FECHA)   AS NUMBER(2, 0))                AS MES,
+    CAST(DECODE(MONTH(FECHA),
+        1, 'ENERO', 2, 'FEBRERO', 3, 'MARZO', 4, 'ABRIL', 5, 'MAYO', 6, 'JUNIO',
+        7, 'JULIO', 8, 'AGOSTO', 9, 'SETIEMBRE', 10, 'OCTUBRE', 11, 'NOVIEMBRE',
+        12, 'DICIEMBRE') AS VARCHAR)                    AS NOMBRE_MES,
+    CAST(DAY(FECHA)          AS NUMBER(2, 0))           AS DIA,
+    CAST(DAYOFWEEKISO(FECHA) AS NUMBER(1, 0))           AS DIA_SEMANA,
+    CAST(DECODE(DAYOFWEEKISO(FECHA),
+        1, 'LUNES', 2, 'MARTES', 3, 'MIERCOLES', 4, 'JUEVES', 5, 'VIERNES',
+        6, 'SABADO', 7, 'DOMINGO') AS VARCHAR)          AS NOMBRE_DIA,
+    CAST(DAYOFWEEKISO(FECHA) >= 6 AS BOOLEAN)           AS ES_FIN_DE_SEMANA
+FROM BASE

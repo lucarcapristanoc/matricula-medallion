@@ -1,0 +1,30 @@
+# Credenciales por variables de entorno (autenticación key-pair). Nunca escribas secretos aquí.
+matricula:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'ROL_TRANSFORMACION') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'WH_PRUEBAS') }}"
+      database: MATRICULA_DEV
+      schema: SILVER
+      threads: 4
+      client_session_keep_alive: false
+      query_tag: matricula_medallion_dev
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'ROL_TRANSFORMACION') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'WH_PRUEBAS') }}"
+      database: MATRICULA_PROD
+      schema: SILVER
+      threads: 4
+      client_session_keep_alive: false
+      query_tag: matricula_medallion_prod

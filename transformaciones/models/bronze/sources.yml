@@ -1,0 +1,31 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: "Capa BRONZE: líneas crudas del CSV cargadas con PUT + COPY INTO (append-only)."
+    database: "{{ target.database }}"
+    schema: BRONZE
+    tables:
+      - name: matricula_raw
+        description: "Una fila por línea del CSV, sin modificar."
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              arguments:
+                combination_of_columns:
+                  - _archivo
+                  - _num_fila
+        columns:
+          - name: contenido
+            description: "Línea cruda del CSV (separador ';')."
+          - name: _archivo
+            description: "Archivo de origen en el stage interno."
+          - name: _num_fila
+            description: "Número de fila dentro del archivo."
+          - name: _id_ejecucion
+            description: "Identificador de la ejecución que cargó la fila."
+            data_tests:
+              - not_null
+          - name: _cargado_en
+            description: "Instante de la carga."
+            data_tests:
+              - not_null

@@ -1,0 +1,343 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------- DIMENSIONES
+  - name: dim_carrera
+    description: "Dimensión carrera con la facultad desnormalizada (estrella, no copo de nieve)."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_dim_carrera
+        columns: [sk_carrera]
+        warn_unenforced: false
+    columns:
+      - name: sk_carrera
+        data_type: varchar(32)
+        description: "Clave sustituta: MD5 de carrera."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: carrera
+        data_type: varchar
+        description: "Nombre de la carrera (clave natural)."
+      - name: facultad
+        data_type: varchar
+        description: "Facultad de la carrera."
+
+  - name: dim_estudiante
+    description: "Dimensión estudiante, SCD tipo 1 con la matrícula válida más reciente."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_dim_estudiante
+        columns: [sk_estudiante]
+        warn_unenforced: false
+    columns:
+      - name: sk_estudiante
+        data_type: varchar(32)
+        description: "Clave sustituta: MD5 de cod_estudiante."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: cod_estudiante
+        data_type: varchar
+        description: "Código del estudiante (clave natural)."
+      - name: dni
+        data_type: varchar
+        description: "DNI."
+      - name: nombres
+        data_type: varchar
+        description: "Nombres."
+      - name: apellidos
+        data_type: varchar
+        description: "Apellidos."
+      - name: sexo
+        data_type: varchar
+        description: "M o F."
+      - name: fecha_nacimiento
+        data_type: date
+        description: "Fecha de nacimiento."
+
+  - name: dim_fecha
+    description: "Dimensión fecha (dbt_utils.date_spine) del 2000-01-01 al 2035-12-31."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_dim_fecha
+        columns: [sk_fecha]
+        warn_unenforced: false
+    columns:
+      - name: sk_fecha
+        data_type: number(8,0)
+        description: "Clave sustituta con formato YYYYMMDD."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: fecha
+        data_type: date
+        description: "Fecha calendario."
+      - name: anio
+        data_type: number(4,0)
+        description: "Año."
+      - name: trimestre
+        data_type: number(1,0)
+        description: "Trimestre (1 a 4)."
+      - name: mes
+        data_type: number(2,0)
+        description: "Mes (1 a 12)."
+      - name: nombre_mes
+        data_type: varchar
+        description: "Nombre del mes en español."
+      - name: dia
+        data_type: number(2,0)
+        description: "Día del mes."
+      - name: dia_semana
+        data_type: number(1,0)
+        description: "Día de la semana ISO (1 = lunes, 7 = domingo)."
+      - name: nombre_dia
+        data_type: varchar
+        description: "Nombre del día en español."
+      - name: es_fin_de_semana
+        data_type: boolean
+        description: "Verdadero si es sábado o domingo."
+
+  # ---------------------------------------------------------------- HECHO
+  - name: fct_matricula
+    description: "Hecho matrícula: una fila por matrícula válida. id_matricula es dimensión degenerada."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_fct_matricula
+        columns: [id_matricula]
+        warn_unenforced: false
+      - type: foreign_key
+        name: fk_fct_matricula_dim_estudiante
+        columns: [sk_estudiante]
+        to: ref('dim_estudiante')
+        to_columns: [sk_estudiante]
+        warn_unenforced: false
+      - type: foreign_key
+        name: fk_fct_matricula_dim_carrera
+        columns: [sk_carrera]
+        to: ref('dim_carrera')
+        to_columns: [sk_carrera]
+        warn_unenforced: false
+      - type: foreign_key
+        name: fk_fct_matricula_dim_fecha
+        columns: [sk_fecha_matricula]
+        to: ref('dim_fecha')
+        to_columns: [sk_fecha]
+        warn_unenforced: false
+    columns:
+      - name: id_matricula
+        data_type: varchar
+        description: "Identificador de la matrícula (dimensión degenerada)."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: sk_estudiante
+        data_type: varchar(32)
+        description: "FK a dim_estudiante."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_estudiante')
+                field: sk_estudiante
+      - name: sk_carrera
+        data_type: varchar(32)
+        description: "FK a dim_carrera."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_carrera')
+                field: sk_carrera
+      - name: sk_fecha_matricula
+        data_type: number(8,0)
+        description: "FK a dim_fecha (rol: fecha de matrícula)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_fecha')
+                field: sk_fecha
+      - name: ciclo
+        data_type: varchar
+        description: "Ciclo académico."
+      - name: semestre
+        data_type: number(38,0)
+        description: "Semestre."
+      - name: estado
+        data_type: varchar
+        description: "Estado de la matrícula."
+      - name: creditos
+        data_type: number(38,0)
+        description: "Créditos matriculados."
+      - name: promedio
+        data_type: number(5,2)
+        description: "Promedio del estudiante."
+      - name: monto_pago
+        data_type: number(12,2)
+        description: "Monto pagado."
+      - name: edad
+        data_type: number(38,0)
+        description: "Edad al matricularse."
+      - name: _id_ejecucion
+        data_type: varchar
+        description: "Ejecución que cargó la fila."
+      - name: _cargado_en
+        data_type: timestamp_ntz
+        description: "Instante de la carga."
+
+  # ---------------------------------------------------------------- AGREGADOS
+  - name: agg_resumen_carrera
+    description: "Métricas por carrera."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_agg_resumen_carrera
+        columns: [sk_carrera]
+        warn_unenforced: false
+      - type: foreign_key
+        name: fk_agg_resumen_carrera_dim_carrera
+        columns: [sk_carrera]
+        to: ref('dim_carrera')
+        to_columns: [sk_carrera]
+        warn_unenforced: false
+    columns:
+      - name: sk_carrera
+        data_type: varchar(32)
+        description: "Carrera (FK a dim_carrera)."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: facultad
+        data_type: varchar
+        description: "Facultad."
+      - name: carrera
+        data_type: varchar
+        description: "Carrera."
+      - name: total_matriculas
+        data_type: number(38,0)
+        description: "Total de matrículas válidas."
+      - name: total_activos
+        data_type: number(38,0)
+        description: "Matrículas en estado MATRICULADO."
+      - name: total_retirados
+        data_type: number(38,0)
+        description: "Matrículas en estado RETIRADO."
+      - name: pct_retiro
+        data_type: number(5,2)
+        description: "Porcentaje de retiro (0 a 100)."
+      - name: promedio_notas
+        data_type: number(5,2)
+        description: "Promedio de notas."
+      - name: ingresos
+        data_type: number(18,2)
+        description: "Suma de montos pagados."
+
+  - name: agg_resumen_semestre
+    description: "Métricas por ciclo y semestre."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_agg_resumen_semestre
+        columns: [ciclo, semestre]
+        warn_unenforced: false
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - ciclo
+              - semestre
+    columns:
+      - name: ciclo
+        data_type: varchar
+        description: "Ciclo académico."
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
+      - name: semestre
+        data_type: number(38,0)
+        description: "Semestre."
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
+      - name: total_matriculas
+        data_type: number(38,0)
+        description: "Total de matrículas válidas."
+      - name: total_activos
+        data_type: number(38,0)
+        description: "Matrículas en estado MATRICULADO."
+      - name: total_retirados
+        data_type: number(38,0)
+        description: "Matrículas en estado RETIRADO."
+      - name: pct_retiro
+        data_type: number(5,2)
+        description: "Porcentaje de retiro (0 a 100)."
+      - name: promedio_notas
+        data_type: number(5,2)
+        description: "Promedio de notas."
+      - name: ingresos
+        data_type: number(18,2)
+        description: "Suma de montos pagados."
+
+  - name: agg_matricula_diaria
+    description: "Matrículas e ingresos por día."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_agg_matricula_diaria
+        columns: [sk_fecha]
+        warn_unenforced: false
+      - type: foreign_key
+        name: fk_agg_matricula_diaria_dim_fecha
+        columns: [sk_fecha]
+        to: ref('dim_fecha')
+        to_columns: [sk_fecha]
+        warn_unenforced: false
+    columns:
+      - name: sk_fecha
+        data_type: number(8,0)
+        description: "Día (FK a dim_fecha)."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: fecha_matricula
+        data_type: date
+        description: "Fecha de matrícula."
+      - name: total_matriculas
+        data_type: number(38,0)
+        description: "Total de matrículas del día."
+      - name: ingresos
+        data_type: number(18,2)
+        description: "Suma de montos pagados del día."

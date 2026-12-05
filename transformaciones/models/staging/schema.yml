@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: stg_matricula
+    description: "Vista de staging: parseo de CONTENIDO en 16 campos de texto (sin tipar) y NUM_CAMPOS."
+    columns:
+      - name: id_matricula
+        description: "Identificador de la matrícula (MAT + 8 dígitos)."
+      - name: cod_estudiante
+        description: "Código del estudiante."
+      - name: dni
+        description: "Documento nacional de identidad."
+      - name: nombres
+        description: "Nombres del estudiante."
+      - name: apellidos
+        description: "Apellidos del estudiante."
+      - name: sexo
+        description: "Sexo (M o F)."
+      - name: fecha_nacimiento
+        description: "Fecha de nacimiento como texto."
+      - name: facultad
+        description: "Facultad."
+      - name: carrera
+        description: "Carrera."
+      - name: semestre
+        description: "Semestre como texto."
+      - name: ciclo
+        description: "Ciclo académico (2026-I)."
+      - name: creditos
+        description: "Créditos como texto."
+      - name: promedio
+        description: "Promedio como texto."
+      - name: estado
+        description: "Estado de la matrícula como texto."
+      - name: fecha_matricula
+        description: "Fecha de matrícula como texto."
+      - name: monto_pago
+        description: "Monto pagado como texto."
+      - name: num_campos
+        description: "Número de campos de la línea (0 si CONTENIDO es NULL)."
+        data_tests:
+          - not_null
+      - name: contenido
+        description: "Línea cruda original."
+      - name: _archivo
+        description: "Archivo de origen."
+      - name: _num_fila
+        description: "Número de fila en el archivo."
+      - name: _id_ejecucion
+        description: "Ejecución que cargó la fila."
+      - name: _cargado_en
+        description: "Instante de la carga."

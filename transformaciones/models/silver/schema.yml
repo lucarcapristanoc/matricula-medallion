@@ -1,0 +1,218 @@
+version: 2
+
+models:
+  - name: int_matricula_validada
+    description: "Todas las líneas de BRONZE tipadas y normalizadas, con el primer motivo de rechazo (NULL si es válida)."
+    columns:
+      - name: id_matricula
+        description: "Identificador de la matrícula (NULL si venía vacío)."
+      - name: cod_estudiante
+        description: "Código del estudiante."
+      - name: dni
+        description: "DNI como texto."
+      - name: nombres
+        description: "Nombres en formato título sin espacios dobles."
+      - name: apellidos
+        description: "Apellidos en formato título sin espacios dobles."
+      - name: sexo
+        description: "Sexo en mayúsculas."
+      - name: fecha_nacimiento
+        description: "Fecha de nacimiento (DD/MM/YYYY o YYYY-MM-DD)."
+      - name: facultad
+        description: "Facultad en mayúsculas sin espacios dobles."
+      - name: carrera
+        description: "Carrera en mayúsculas sin espacios dobles."
+      - name: semestre
+        description: "Semestre entero."
+      - name: ciclo
+        description: "Ciclo académico."
+      - name: creditos
+        description: "Créditos enteros."
+      - name: promedio
+        description: "Promedio (acepta coma decimal)."
+      - name: estado
+        description: "Estado canónico (MATRICULADO, RETIRADO o EGRESADO)."
+      - name: fecha_matricula
+        description: "Fecha de matrícula."
+      - name: monto_pago
+        description: "Monto pagado (sin separador de miles)."
+      - name: edad
+        description: "Edad en años cumplidos a la fecha de matrícula."
+      - name: num_campos
+        description: "Número de campos de la línea."
+      - name: motivo_rechazo
+        description: "Primera regla incumplida, o NULL si la fila es válida."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - ESTRUCTURA_INVALIDA
+                  - ID_NULO
+                  - DNI_INVALIDO
+                  - FECHA_NAC_INVALIDA
+                  - FECHA_MAT_INVALIDA
+                  - SEXO_INVALIDO
+                  - ESTADO_INVALIDO
+                  - SEMESTRE_INVALIDO
+                  - CREDITOS_INVALIDOS
+                  - PROMEDIO_INVALIDO
+                  - MONTO_INVALIDO
+                  - EDAD_INVALIDA
+      - name: contenido
+        description: "Línea cruda original."
+      - name: _archivo
+        description: "Archivo de origen."
+      - name: _num_fila
+        description: "Número de fila en el archivo."
+      - name: _id_ejecucion
+        description: "Ejecución que cargó la fila."
+      - name: _cargado_en
+        description: "Instante de la carga."
+
+  - name: matricula
+    description: "Matrículas válidas, tipadas y deduplicadas por id_matricula (carga más reciente)."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_matricula
+        columns: [id_matricula]
+        warn_unenforced: false
+    columns:
+      - name: id_matricula
+        data_type: varchar
+        description: "Clave natural de la matrícula."
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+          - not_null
+      - name: cod_estudiante
+        data_type: varchar
+        description: "Código del estudiante."
+      - name: dni
+        data_type: varchar
+        description: "DNI de 8 dígitos."
+      - name: nombres
+        data_type: varchar
+        description: "Nombres en formato título."
+      - name: apellidos
+        data_type: varchar
+        description: "Apellidos en formato título."
+      - name: sexo
+        data_type: varchar
+        description: "M o F."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["M", "F"]
+      - name: fecha_nacimiento
+        data_type: date
+        description: "Fecha de nacimiento."
+      - name: facultad
+        data_type: varchar
+        description: "Facultad."
+      - name: carrera
+        data_type: varchar
+        description: "Carrera."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('ref_carrera')
+                field: carrera
+      - name: semestre
+        data_type: number(38,0)
+        description: "Semestre (1 a 12)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 12
+      - name: ciclo
+        data_type: varchar
+        description: "Ciclo académico."
+      - name: creditos
+        data_type: number(38,0)
+        description: "Créditos (0 a 30)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 30
+      - name: promedio
+        data_type: number(5,2)
+        description: "Promedio (0 a 20)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 20
+      - name: estado
+        data_type: varchar
+        description: "MATRICULADO, RETIRADO o EGRESADO."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["MATRICULADO", "RETIRADO", "EGRESADO"]
+      - name: fecha_matricula
+        data_type: date
+        description: "Fecha de matrícula."
+      - name: monto_pago
+        data_type: number(12,2)
+        description: "Monto pagado (no negativo)."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: edad
+        data_type: number(38,0)
+        description: "Edad al matricularse."
+      - name: _archivo
+        data_type: varchar
+        description: "Archivo de origen."
+      - name: _num_fila
+        data_type: number(38,0)
+        description: "Número de fila en el archivo."
+      - name: _id_ejecucion
+        data_type: varchar
+        description: "Ejecución que cargó la fila."
+      - name: _cargado_en
+        data_type: timestamp_ntz
+        description: "Instante de la carga."
+
+  - name: matricula_rechazada
+    description: "Cuarentena: líneas de BRONZE rechazadas con su motivo."
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        name: pk_matricula_rechazada
+        columns: [_archivo, _num_fila]
+        warn_unenforced: false
+    columns:
+      - name: contenido
+        data_type: varchar
+        description: "Línea cruda original."
+      - name: motivo_rechazo
+        data_type: varchar
+        description: "Primera regla incumplida."
+        data_tests:
+          - not_null
+      - name: _archivo
+        data_type: varchar
+        description: "Archivo de origen."
+        constraints:
+          - type: not_null
+      - name: _num_fila
+        data_type: number(38,0)
+        description: "Número de fila en el archivo."
+        constraints:
+          - type: not_null
+      - name: _id_ejecucion
+        data_type: varchar
+        description: "Ejecución que cargó la fila."
+      - name: _cargado_en
+        data_type: timestamp_ntz
+        description: "Instante de la carga."
