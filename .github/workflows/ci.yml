@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    runs-on: ubuntu-latest
+    env:
+      # Valores ficticios: env_var() sin default falla incluso en `dbt parse`.
+      SNOWFLAKE_ACCOUNT: ficticio
+      SNOWFLAKE_USER: ficticio
+      SNOWFLAKE_PRIVATE_KEY_PATH: /tmp/ficticio.p8
+      DBT_TARGET: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --python 3.11
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Pytest
+        run: uv run pytest
+
+      - name: dbt deps
+        run: uv run dbt deps --project-dir transformaciones --profiles-dir transformaciones
+
+      - name: dbt parse
+        run: uv run dbt parse --project-dir transformaciones --profiles-dir transformaciones

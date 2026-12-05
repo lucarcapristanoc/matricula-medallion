@@ -1,0 +1,50 @@
+name: cd
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-prod
+  cancel-in-progress: false
+
+jobs:
+  dbt-prod:
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PRIVATE_KEY_PATH: ${{ runner.temp }}/rsa_key.p8
+      SNOWFLAKE_ROLE: ROL_TRANSFORMACION
+      SNOWFLAKE_WAREHOUSE: WH_PRUEBAS
+      DBT_TARGET: prod
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --python 3.11
+
+      - name: Escribir llave privada
+        env:
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          printf '%s\n' "$SNOWFLAKE_PRIVATE_KEY" > "$RUNNER_TEMP/rsa_key.p8"
+          chmod 600 "$RUNNER_TEMP/rsa_key.p8"
+
+      - name: dbt deps
+        run: uv run dbt deps --project-dir transformaciones --profiles-dir transformaciones
+
+      - name: dbt build (prod)
+        run: uv run dbt build --project-dir transformaciones --profiles-dir transformaciones --target prod
+
+      - name: Borrar llave privada
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rsa_key.p8"
