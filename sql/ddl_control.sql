@@ -1,0 +1,108 @@
+-- =====================================================================
+-- DDL IDEMPOTENTE DE MATRICULA-MEDALLION
+-- Se ejecuta sobre la base del target (MATRICULA_DEV o MATRICULA_PROD).
+-- Crea esquemas, stage interno, BRONZE.MATRICULA_RAW y tablas de CONTROL.
+-- BRONZE ES APPEND-ONLY: PROHIBIDO TRUNCATE EN PROD.
+-- =====================================================================
+
+CREATE SCHEMA IF NOT EXISTS BRONZE;
+CREATE SCHEMA IF NOT EXISTS SILVER;
+CREATE SCHEMA IF NOT EXISTS GOLD;
+CREATE SCHEMA IF NOT EXISTS CONTROL;
+
+-- ---------------------------------------------------------------------
+-- BRONZE
+-- ---------------------------------------------------------------------
+CREATE STAGE IF NOT EXISTS BRONZE.MATRICULA_STAGE
+    COMMENT = 'Stage interno para los CSV de matrícula';
+
+CREATE TABLE IF NOT EXISTS BRONZE.MATRICULA_RAW (
+    CONTENIDO       STRING          COMMENT 'Línea cruda del CSV, sin modificar',
+    _ARCHIVO        STRING          NOT NULL COMMENT 'Archivo de origen en el stage',
+    _NUM_FILA       NUMBER          NOT NULL COMMENT 'Número de fila dentro del archivo',
+    _ID_EJECUCION   STRING          NOT NULL COMMENT 'Identificador de la ejecución',
+    _CARGADO_EN     TIMESTAMP_NTZ   NOT NULL COMMENT 'Instante de la carga',
+    CONSTRAINT PK_MATRICULA_RAW PRIMARY KEY (_ARCHIVO, _NUM_FILA)
+)
+COMMENT = 'Capa BRONZE: líneas crudas del CSV de matrícula (append-only)';
+
+-- ---------------------------------------------------------------------
+-- CONTROL
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS CONTROL.EJECUCION (
+    ID_EJECUCION    VARCHAR(64)     NOT NULL COMMENT 'run_id de Dagster o id manual',
+    INICIADO_EN     TIMESTAMP_NTZ   NOT NULL,
+    FINALIZADO_EN   TIMESTAMP_NTZ,
+    ESTADO          VARCHAR(10)     NOT NULL COMMENT 'INICIADO, EXITOSO o FALLIDO (FALLIDO no se sobrescribe)',
+    CONSTRAINT PK_EJECUCION PRIMARY KEY (ID_EJECUCION)
+)
+COMMENT = 'Una fila por ejecución del pipeline';
+
+CREATE TABLE IF NOT EXISTS CONTROL.PIPELINE_LOG (
+    ID_LOG          NUMBER(38,0)    IDENTITY(1,1) NOT NULL,
+    ID_EJECUCION    VARCHAR(64)     NOT NULL,
+    CAPA            VARCHAR(20)     NOT NULL COMMENT 'BRONZE, SILVER_GOLD o CONTROL',
+    PROCESO         VARCHAR(50)     NOT NULL COMMENT 'bronze_matricula, copy_into, dbt_build o calidad_matricula',
+    ESTADO          VARCHAR(10)     NOT NULL COMMENT 'INICIADO, EXITOSO o FALLIDO',
+    FILAS           NUMBER(38,0),
+    DURACION_SEG    NUMBER(12,3),
+    REGISTRADO_EN   TIMESTAMP_NTZ   NOT NULL,
+    MENSAJE         VARCHAR(4000),
+    CONSTRAINT PK_PIPELINE_LOG PRIMARY KEY (ID_LOG),
+    CONSTRAINT FK_PIPELINE_LOG_EJECUCION FOREIGN KEY (ID_EJECUCION)
+        REFERENCES CONTROL.EJECUCION (ID_EJECUCION)
+)
+COMMENT = 'Bitácora de pasos del pipeline';
+
+CREATE TABLE IF NOT EXISTS CONTROL.CALIDAD (
+    ID_CALIDAD      NUMBER(38,0)    IDENTITY(1,1) NOT NULL,
+    ID_EJECUCION    VARCHAR(64)     NOT NULL,
+    MODELO          VARCHAR(200)    NOT NULL,
+    REGLA           VARCHAR(500)    NOT NULL COMMENT 'nombre_test(columna)',
+    RESULTADO       VARCHAR(4)      NOT NULL COMMENT 'PASS, FAIL o WARN',
+    FILAS_FALLIDAS  NUMBER(38,0),
+    REGISTRADO_EN   TIMESTAMP_NTZ   NOT NULL,
+    CONSTRAINT PK_CALIDAD PRIMARY KEY (ID_CALIDAD),
+    CONSTRAINT FK_CALIDAD_EJECUCION FOREIGN KEY (ID_EJECUCION)
+        REFERENCES CONTROL.EJECUCION (ID_EJECUCION)
+)
+COMMENT = 'Resultados de los tests de dbt por ejecución';
+
+CREATE TABLE IF NOT EXISTS CONTROL.RECHAZO (
+    ID_RECHAZO      NUMBER(38,0)    IDENTITY(1,1) NOT NULL,
+    ID_EJECUCION    VARCHAR(64)     NOT NULL,
+    MOTIVO          VARCHAR(30)     NOT NULL,
+    FILAS           NUMBER(38,0)    NOT NULL,
+    REGISTRADO_EN   TIMESTAMP_NTZ   NOT NULL,
+    CONSTRAINT PK_RECHAZO PRIMARY KEY (ID_RECHAZO),
+    CONSTRAINT FK_RECHAZO_EJECUCION FOREIGN KEY (ID_EJECUCION)
+        REFERENCES CONTROL.EJECUCION (ID_EJECUCION)
+)
+COMMENT = 'Resumen de rechazos por motivo de la última carga de BRONZE';
+
+CREATE OR REPLACE VIEW CONTROL.VW_RESUMEN_EJECUCION
+    COMMENT = 'Una fila por ejecución con su duración y el último paso registrado'
+AS
+WITH ULTIMO_PASO AS (
+    SELECT
+        ID_EJECUCION,
+        CAPA,
+        PROCESO,
+        FILAS,
+        MENSAJE
+    FROM CONTROL.PIPELINE_LOG
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY ID_EJECUCION ORDER BY REGISTRADO_EN DESC, ID_LOG DESC) = 1
+)
+SELECT
+    E.ID_EJECUCION,
+    E.INICIADO_EN,
+    E.FINALIZADO_EN,
+    DATEDIFF('SECOND', E.INICIADO_EN, COALESCE(E.FINALIZADO_EN, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ)) AS DURACION_SEG,
+    E.ESTADO,
+    U.CAPA      AS ULTIMA_CAPA,
+    U.PROCESO   AS ULTIMO_PROCESO,
+    U.FILAS     AS ULTIMAS_FILAS,
+    U.MENSAJE   AS ULTIMO_MENSAJE
+FROM CONTROL.EJECUCION AS E
+LEFT JOIN ULTIMO_PASO AS U
+    ON U.ID_EJECUCION = E.ID_EJECUCION;
