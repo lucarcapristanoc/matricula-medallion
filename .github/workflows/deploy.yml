@@ -1,0 +1,184 @@
+# Despliegue de scripts SQL a Snowflake con Snowflake CLI y OIDC (Workload Identity Federation).
+# No usa contraseñas ni llaves privadas: GitHub emite un token OIDC por ejecución.
+#
+# Requisitos en Snowflake (ver INTEGRACION_GITHUB_SNOWFLAKE.md §6.1). Al usar GitHub Environments,
+# el SUBJECT del usuario de servicio debe ser, por entorno:
+#   repo:lucarcapristanoc/matricula-medallion:environment:dev
+#   repo:lucarcapristanoc/matricula-medallion:environment:prod
+#
+# Variables por entorno (Settings → Environments → dev/prod → Environment variables):
+#   SNOWFLAKE_ACCOUNT    ORG-CUENTA
+#   SNOWFLAKE_USER       usuario de servicio con WORKLOAD_IDENTITY (TYPE = OIDC)
+#   SNOWFLAKE_ROLE       ROL_TRANSFORMACION
+#   SNOWFLAKE_WAREHOUSE  WH_PRUEBAS
+#   SNOWFLAKE_DATABASE   MATRICULA_DEV | MATRICULA_PROD
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sql/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      entorno:
+        description: "Entorno de destino"
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.entorno || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  # -------------------------------------------------------------- 5. Pruebas (sin Snowflake)
+  pruebas:
+    runs-on: ubuntu-latest
+    env:
+      # Valores ficticios: env_var() sin default falla incluso en `dbt parse`.
+      SNOWFLAKE_ACCOUNT: ficticio
+      SNOWFLAKE_USER: ficticio
+      SNOWFLAKE_PRIVATE_KEY_PATH: /tmp/ficticio.p8
+      DBT_TARGET: dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --python 3.11
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Pytest
+        run: uv run pytest
+
+      - name: dbt parse
+        run: |
+          uv run dbt deps  --project-dir transformaciones --profiles-dir transformaciones
+          uv run dbt parse --project-dir transformaciones --profiles-dir transformaciones
+
+  # -------------------------------------------------------------- Despliegue
+  desplegar:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.entorno || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write # 2. Necesario para solicitar el token OIDC de GitHub
+    env:
+      # Conexión temporal (-x) de Snowflake CLI: lee SNOWFLAKE_* del entorno.
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}
+      SNOWFLAKE_ROLE: ${{ vars.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ vars.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ vars.SNOWFLAKE_DATABASE }}
+      ID_DESPLIEGUE: gha-${{ github.run_id }}-${{ github.run_attempt }}
+      LOG_DIR: ${{ github.workspace }}/deploy-logs
+    steps:
+      # 1. Descargar el código
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 3. Instalar Snowflake CLI con autenticación OIDC (requiere CLI >= 3.11).
+      # El repositorio snowflakedb/snowflake-cli-action se trasladó a
+      # snowflakedb/snowflake-actions (v3), con las mismas entradas.
+      - name: Instalar Snowflake CLI
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+          cli-version: "3.11"
+
+      # 4. Verificar la conexión
+      - name: Verificar conexión
+        id: conexion
+        run: |
+          mkdir -p "$LOG_DIR"
+          snow --version
+          snow connection test -x | tee "$LOG_DIR/conexion.txt"
+          snow sql -x -q "SELECT CURRENT_ACCOUNT(), CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE(), CURRENT_DATABASE()" \
+            | tee -a "$LOG_DIR/conexion.txt"
+
+      # 6. Desplegar scripts SQL (orden alfabético; los scripts deben ser idempotentes)
+      - name: Desplegar scripts SQL
+        id: despliegue
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          scripts=(sql/*.sql)
+          if [ ${#scripts[@]} -eq 0 ]; then
+            echo "No hay scripts en sql/"; exit 1
+          fi
+          for f in "${scripts[@]}"; do
+            echo "::group::$f"
+            snow sql -x -f "$f" | tee "$LOG_DIR/$(basename "$f").log"
+            echo "::endgroup::"
+          done
+          echo "scripts=${#scripts[@]}" >> "$GITHUB_OUTPUT"
+
+      # Prueba posterior al despliegue: los objetos esperados existen
+      - name: Verificar objetos desplegados
+        run: |
+          snow sql -x -q "
+            SELECT COUNT(*) AS TABLAS_CONTROL
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA IN ('BRONZE', 'CONTROL')
+              AND TABLE_NAME IN ('MATRICULA_RAW', 'EJECUCION', 'PIPELINE_LOG', 'CALIDAD', 'RECHAZO')
+            HAVING COUNT(*) = 5
+          " --format json | tee "$LOG_DIR/verificacion.json"
+          grep -q '"TABLAS_CONTROL": 5' "$LOG_DIR/verificacion.json"
+
+      # 7. Registrar resultados en Snowflake (CONTROL), en el resumen del job y como artefacto
+      - name: Registrar despliegue en CONTROL
+        if: always() && steps.conexion.outcome == 'success'
+        env:
+          ESTADO: ${{ steps.despliegue.outcome == 'success' && job.status == 'success' && 'EXITOSO' || 'FALLIDO' }}
+          SCRIPTS: ${{ steps.despliegue.outputs.scripts || 0 }}
+        run: |
+          MENSAJE="deploy ${GITHUB_SHA::7} por ${GITHUB_ACTOR} (${GITHUB_EVENT_NAME})"
+          snow sql -x -q "
+            INSERT INTO CONTROL.EJECUCION (ID_EJECUCION, INICIADO_EN, FINALIZADO_EN, ESTADO)
+            SELECT '${ID_DESPLIEGUE}', CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '${ESTADO}';
+            INSERT INTO CONTROL.PIPELINE_LOG
+              (ID_EJECUCION, CAPA, PROCESO, ESTADO, FILAS, REGISTRADO_EN, MENSAJE)
+            SELECT '${ID_DESPLIEGUE}', 'CONTROL', 'deploy_sql', '${ESTADO}', ${SCRIPTS},
+                   CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '${MENSAJE}';
+          " || echo "::warning::No se pudo registrar en CONTROL (¿aún no existen las tablas?)"
+
+      - name: Resumen del despliegue
+        if: always()
+        env:
+          ENTORNO: ${{ inputs.entorno || 'dev' }}
+        run: |
+          {
+            echo "## Despliegue Snowflake — ${ENTORNO}"
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| ID | \`${ID_DESPLIEGUE}\` |"
+            echo "| Commit | \`${GITHUB_SHA::7}\` |"
+            echo "| Base | \`${SNOWFLAKE_DATABASE}\` |"
+            echo "| Conexión | ${{ steps.conexion.outcome }} |"
+            echo "| Scripts SQL | ${{ steps.despliegue.outcome }} (${{ steps.despliegue.outputs.scripts || 0 }}) |"
+            echo "| Estado del job | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-logs-${{ inputs.entorno || 'dev' }}-${{ github.run_id }}
+          path: deploy-logs/
+          if-no-files-found: ignore
+          retention-days: 30
